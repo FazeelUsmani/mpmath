@@ -7,7 +7,7 @@ from mpmath import (altzeta, apery, barnesg, bell, bernfrac, bernoulli,
                     hyperfac, inf, isnan, j, log, loggamma, mp, mpc, mpf,
                     mpmathify, nan, pi, polyexp, polylog, primezeta, psi, rf,
                     rgamma, sech, secondzeta, siegeltheta, siegelz, sinc, sqrt,
-                    stieltjes, superfac, zeta)
+                    stieltjes, superfac, workdps, workprec, zeta)
 from mpmath.libmp import from_float, round_up
 from mpmath.libmp.gammazeta import mpf_zeta_int
 
@@ -804,6 +804,48 @@ def test_issue_551():
     assert abs(zeta(50+5j).imag - ref) <= mp.ulp(ref)
     ref = +extraprec(1000)(altzeta)(50+5j).imag
     assert abs(altzeta(50+5j).imag - ref) <= mp.ulp(ref)
+
+def test_issue_965():
+    # The Borwein sum in mpc_zeta() lost as many bits as eta(s) is small, so
+    # near the zeros of zeta(s) it had about 20 correct bits at any precision.
+    # References: the Euler-Maclaurin algorithm with 500 more bits.
+    mp.dps = 15
+    ref = mpc('1.166748873893282051479965e-16', '-7.328881883728440411811108e-16')
+    assert mp.almosteq(zeta(mpc(0.5, '14.134725141734693')), ref,
+                       rel_eps=1e-14, abs_eps=0)
+    ref = mpc('2.539976765627032752959731e-16', '1.132789511949206581883949e-15')
+    assert mp.almosteq(zeta(mpc(0.5, '21.022039638771555')), ref,
+                       rel_eps=1e-14, abs_eps=0)
+    ref = mpc('-1.070236288163760679018899e-16', '-1.758283344327293516687537e-15')
+    assert mp.almosteq(altzeta(mpc(0.5, '14.134725141734693')), ref,
+                       rel_eps=1e-14, abs_eps=0)
+    # Here 1 - 2**(1-s) is small, and so is eta(s).
+    ref = mpc('1.346579542836317103742611', '0.1098831367962695007928004')
+    assert mp.almosteq(zeta(mpc(1, '9.0647202836543883')), ref,
+                       rel_eps=1e-14, abs_eps=0)
+    mp.dps = 30
+    ref = mpc('1.123171828007834678295671161459387516301e-29',
+              '1.884766384343991020885332617202615876549e-29')
+    assert mp.almosteq(zeta(mpc(0.5, '30.4248761258595132103118975306')), ref,
+                       rel_eps=1e-28, abs_eps=0)
+    mp.dps = 60
+    s = mpc(0.5, '52.970321477714460644147296608880990063825017888821224779900748')
+    ref = mpc('2.081729744364656769288066876095954015150255645050377320612559340411253e-62',
+              '-7.822841024815761211350264094197312052161841788125541159294319364783038e-62')
+    assert mp.almosteq(zeta(s), ref, rel_eps=1e-58, abs_eps=0)
+    # If that needs more than 100 times the precision, the Euler-Maclaurin
+    # algorithm takes over; here it has no trouble.
+    mp.prec = 2200
+    s = mpc(1, 2*pi/log(2))
+    mp.prec = 20
+    assert zeta(s).ae(mpc('1.346579542836317', '0.1098831367962695'))
+    # s given to more bits than the working precision, near a zero of
+    # 1 - 2**(1-s): r = 1 - s must be taken at the final working precision
+    with workprec(166):
+        s = mpc(1, 2*pi/log(2))
+    with workdps(15):
+        assert zeta(s).ae(mpc(1.346579542836317, 0.1098831367962695))
+    mp.dps = 15
 
 def test_siegeltheta():
     assert siegeltheta(1, 1).ae(-1.0125730965517336)

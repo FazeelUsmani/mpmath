@@ -15,6 +15,7 @@ For n > 400 000 000 we apply the method of Turing, as complemented by
 Lehman, Brent and Trudgian  to find a suitable B.
 """
 
+from ..libmp.gammazeta import mpc_zeta
 from .functions import defun, defun_wrapped
 
 def find_rosser_block_zero(ctx, n):
@@ -164,10 +165,17 @@ def separate_my_zero(ctx, my_zero_number, zero_number_block, T, V, prec):
     z=ctx.mpc(0.5,r)
     for prec in precs[1:]:
         ctx.prec = prec + guard
-        #print "refining to", ctx.dps, "digits"
-        znew = z - ctx.zeta(z) / ctx.zeta(z, derivative=1)
-        #print "difference", ctx.nstr(abs(z-znew))
-        z=ctx.mpc(0.5,ctx.im(znew))
+        # Newton only needs zeta(z) to absolute accuracy: an error d in
+        # zeta(z) moves the new zero by about d/|zeta'(z)|. Near the zero
+        # zeta(z) is tiny, so skip mpc_zeta's relative-accuracy rerun.
+        try:
+            zv = ctx.make_mpc(mpc_zeta(z._mpc_, ctx.prec, 'n',
+                                       relative=False))
+        except NotImplementedError:
+            # Borwein can't be used (|z| > prec/2); use zeta() as before.
+            zv = ctx.zeta(z)
+        znew = z - zv / ctx.zeta(z, derivative=1)
+        z = ctx.mpc(0.5, ctx.im(znew))
     return ctx.im(z)
 
 def sure_number_block(ctx, n):

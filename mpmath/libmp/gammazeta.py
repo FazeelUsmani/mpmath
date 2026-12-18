@@ -956,7 +956,7 @@ References:
 
 borwein_cache = local.borwein_cache = {}
 
-def borwein_coefficients(n):
+def borwein_coefficients(n, cache=True):
     if n in borwein_cache:
         return borwein_cache[n]
     ds = [MPZ_ZERO] * (n+1)
@@ -967,7 +967,8 @@ def borwein_coefficients(n):
         d //= ((2*i) * ((2*i)-1))
         s += d
         ds[i] = s
-    borwein_cache[n] = ds
+    if cache:
+        borwein_cache[n] = ds
     return ds
 
 ZETA_INT_CACHE_MAX_PREC = 1000
@@ -1114,7 +1115,8 @@ def mpf_zeta(s, prec, rnd=round_down, alt=0):
         q = mpf_sub(fone, mpf_pow(ftwo, mpf_sub(fone, s, wp), wp), wp)
         return mpf_div(t, q, prec, rnd)
 
-def mpc_zeta(s, prec, rnd=round_down, alt=0, force=False):
+def mpc_zeta(s, prec, rnd=round_down, alt=0, force=False, relative=True,
+             _wp=None):
     re, im = s
     if im == fzero:
         return mpf_zeta(re, prec, rnd, alt), fzero
@@ -1144,6 +1146,8 @@ def mpc_zeta(s, prec, rnd=round_down, alt=0, force=False):
             return mpc_pos(q, prec, rnd)
     else:
         wp += max(0, pole_dist)
+    if _wp is not None:
+        wp = max(wp, _wp)
 
     # Reflection formula. To be rigorous, we should reflect to the left of
     # re = 1/2 (see comments for mpf_zeta), but this leads to unnecessary
@@ -1169,7 +1173,7 @@ def mpc_zeta(s, prec, rnd=round_down, alt=0, force=False):
         return mpc_mul(a,mpc_mul(b,mpc_mul(c,d,wp),wp),prec,rnd)
     n = int(wp/2.54 + 5)
     n += int(0.9*abs(to_int(im)))
-    d = borwein_coefficients(n)
+    d = borwein_coefficients(n, cache=_wp is None)
     ref = to_fixed(re, wp)
     imf = to_fixed(im, wp)
     tre = MPZ_ZERO
@@ -1196,11 +1200,26 @@ def mpc_zeta(s, prec, rnd=round_down, alt=0, force=False):
         tim += (w * wim) >> wp
     tre //= (-d[n])
     tim //= (-d[n])
+    # Each term of the Borwein sum is O(1), so rounding costs about
+    # n.bit_length() + 4 bits in absolute terms, however small the result.
+    # Near a zero the leading bits cancel; if too few correct bits are
+    # left, redo the whole computation at a higher working precision
+    # (the target stays prec). Try once at 100*prec before giving up,
+    # then let zeta() fall back.
+    mag = max(abs(tre), abs(tim)).bit_length()
+    good = mag - n.bit_length() - 4
+    if relative and good < prec + 4:
+        maxwp = 100*prec
+        if wp >= maxwp:
+            raise NotImplementedError
+        wp = min(wp + max(prec + 10 - good, wp//2), maxwp)
+        return mpc_zeta(s, prec, rnd, alt, force, relative, _wp=wp)
     tre = from_man_exp(tre, -wp, wp)
     tim = from_man_exp(tim, -wp, wp)
     if alt:
         return mpc_pos((tre, tim), prec, rnd)
     else:
+        r = mpc_sub(mpc_one, s, wp)
         q = mpc_sub(mpc_one, mpc_pow(mpc_two, r, wp), wp)
         return mpc_div((tre, tim), q, prec, rnd)
 
